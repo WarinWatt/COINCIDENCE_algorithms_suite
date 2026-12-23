@@ -20,10 +20,19 @@ class MultiObjectiveCoinAlgorithm:
     def step(self):
         population = self.model.generate_population()
         values = evaluate_population(self.problem, population)
-        rewards, punishments = self.model.statistics(population, pareto_selection_scores(values))
-        self.model.update(rewards, punishments)
-        all_population = np.vstack((self.archive_population, population))
-        all_values = np.vstack((self.archive_values, values))
+        sampled, evaluated = population, values
+        fitness = pareto_selection_scores(values)
+        replacement = getattr(self.model, "resolve_replacement", None)
+        if replacement is not None:
+            population, values, fitness = replacement(population, values, fitness)
+        observe = getattr(self.model, "observe", None)
+        if observe is None:
+            rewards, punishments = self.model.statistics(population, fitness)
+            self.model.update(rewards, punishments)
+        else:
+            observe(population, values)
+        all_population = np.vstack((self.archive_population, sampled))
+        all_values = np.vstack((self.archive_values, evaluated))
         keep = nondominated_ranks(all_values) == 0
         unique = {}
         for permutation, objective_values in zip(all_population[keep], all_values[keep]):
@@ -32,6 +41,6 @@ class MultiObjectiveCoinAlgorithm:
         self.archive_values = np.asarray(list(unique.values()), dtype=float)
         self.generation += 1
         self.evaluations += len(population)
-        depths, spread = pareto_quality(values)
+        depths, spread = pareto_quality(evaluated)
         self.history.append((self.generation, self.evaluations, self.archive_values.min(axis=0).tolist(), depths, spread))
         return population, values

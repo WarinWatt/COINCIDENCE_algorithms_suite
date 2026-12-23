@@ -11,6 +11,54 @@ contract can therefore be used to compare COIN representations, histogram
 sampling algorithms, and permutation baselines under identical evaluators,
 seeds, and objective-evaluation budgets.
 
+## ECHO, POLE and CARE
+
+Run a matched Taillard flow-shop comparison after installing the package.
+
+```python
+from coin.experiments import ExperimentConfiguration, ExperimentRunner
+from coin.problems.flowshop.taillard import taillard_instance
+
+config = ExperimentConfiguration(
+    algorithms=("mo_echo_3", "mo_pole_start_delta", "mo_care_eda_wt"),
+    objectives=("makespan", "total_flow_time"),
+    population_size=100, evaluation_budget=40000, maximum_generations=400,
+    reward_ratio=5, punishment_ratio=5, rose_selection_ratio=10, seeds=(42,),
+)
+runs = ExperimentRunner().run(taillard_instance("ta001"), config).runs
+for run in runs:
+    print(run.algorithm, run.evaluations, len(run.permutations))
+print(runs[-1].metadata["care_diagnostics"]["allocation_history"][-1])
+```
+
+| Family | Scalar keys | Representation |
+| --- | --- | --- |
+| ECHO | `echo_3`, `echo_4` | Previous two or three jobs predict the next job |
+| Projected ECHO | `echo_3_projected`, `echo_4_projected` | Same fixed context with a floored simplex update |
+| CARE V2 | `care_eda`, `care_eda_wt` | EHBSA, NHBSA and ROSE |
+| CARE-COIN | `care_coin_eda`, `care_coin_eda_wt` | Edge COIN, NB-COIN and ROSE |
+
+Prefix any scalar key above with `mo_` for Pareto selection. CARE converts
+smoothed rank credit into quotas with a single exploration floor. Each
+allocation history entry gives the actual offspring counts in expert order.
+Weight history records the updated weights for the following generation.
+WT enables templates. CARE-COIN/WT uses a fixed 50% punch for its COIN experts.
+Its MO replacement uses within-batch rank scores across generations, so treat it as experimental.
+
+POLE supports two or three minimized objectives only. `mo_pole` learns one
+cyclic edge table per preference. `mo_pole_start_delta` adds a learned first
+job, cyclic template refill and updates from strict improvements over paired
+parents. Both use initial population means for scaling and a shuffled cycle of
+preferences. POLE uses fixed 5% cohorts (at least one) for ranked updates.
+Projected updates use a fixed step of 0.1 divided by the feasible row width.
+These Python implementations use their own random streams. Historical
+C++ trajectories and earlier all-preference initialization runs may differ.
+
+ECHO learns cyclic contexts even when evaluation is linear. Its dense tables
+require O(n^3) or O(n^4) space and are capped at 16 million entries per table.
+The example is a starting point for comparisons. Performance varies by instance,
+objective and seed.
+
 ## Why this repository exists
 
 The suite modernizes research implementations into readable, testable Python

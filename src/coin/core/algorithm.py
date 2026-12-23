@@ -54,6 +54,11 @@ class PermutationCoinAlgorithm:
         population = self.model.generate_population()
         objective_matrix = evaluate_population(self.problem, population)
         fitness = objective_matrix[:, 0]
+        replacement = getattr(self.model, "resolve_replacement", None)
+        if replacement is not None:
+            population, objective_matrix, fitness = replacement(
+                population, objective_matrix, fitness
+            )
         rewards, punishments = self.model.statistics(population, fitness)
         self.model.update(rewards, punishments)
         effective_population = getattr(self.model, "effective_population", None)

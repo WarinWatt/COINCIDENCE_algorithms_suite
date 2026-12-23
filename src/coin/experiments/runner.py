@@ -9,6 +9,8 @@ from coin.adapters.pymoo.result import AlgorithmResult, ConvergencePoint
 from coin.adapters.pymoo.runner import (PymooRunConfig, run_pymoo_ga, run_pymoo_ga_erx,
     run_pymoo_nsga2, run_pymoo_nsga2_erx, run_pymoo_nsga3, run_pymoo_nsga3_erx,
     run_pymoo_spea2, run_pymoo_spea2_erx)
+from coin.models import (CAREEDA, CARECoinEDA, CareConfig, Echo3, Echo4,
+                         ProjectedEcho3, ProjectedEcho4, Pole, PoleStartDelta)
 from coin.core import MultiObjectiveCoinAlgorithm, PermutationCoinAlgorithm
 from coin.models import CNBCoin, EdgeConfig, EHBSA, HBSAConfig, HybridChainCoin, HybridCoin, NHBSA, OptimizedEdgeCoin, PositionCoin, ROSE, ROSESingleRef, ROSESingleRefHistogram, RoseConfig, StartNodeEdgeCoin, TemplateROSE, TemplateROSESingleRef, TemplateROSESingleRefHistogram
 from coin.problems.base import evaluate_population
@@ -19,6 +21,10 @@ from .configuration import ExperimentConfiguration
 from .statistics import descriptive
 
 COIN_FACTORIES = {
+    "care_eda": CAREEDA, "care_eda_wt": CAREEDA,
+    "care_coin_eda": CARECoinEDA, "care_coin_eda_wt": CARECoinEDA,
+    "echo_3": Echo3, "echo_4": Echo4,
+    "echo_3_projected": ProjectedEcho3, "echo_4_projected": ProjectedEcho4,
     "edge_coin": OptimizedEdgeCoin,
     "position_coin": PositionCoin,
     "cnb_coin": CNBCoin,
@@ -44,7 +50,16 @@ HBSA_VARIANTS = {
     "nhbsa_wo": ("wo", NHBSA), "nhbsa_wt": ("wt", NHBSA),
 }
 MO_COIN_FACTORIES = {f"mo_{name}": factory for name, factory in COIN_FACTORIES.items()}
+MO_COIN_FACTORIES.update(mo_pole=Pole, mo_pole_start_delta=PoleStartDelta)
+_NEW_NAMES = {
+    "care_eda": "CARE-EDA/WO", "care_eda_wt": "CARE-EDA/WT",
+    "care_coin_eda": "CARE-COIN/WO", "care_coin_eda_wt": "CARE-COIN/WT",
+    "echo_3": "ECHO-3", "echo_4": "ECHO-4",
+    "echo_3_projected": "ECHO-3 projected", "echo_4_projected": "ECHO-4 projected",
+}
 ALGORITHM_NAMES = {
+    **_NEW_NAMES, **{"mo_" + k: "MO " + v for k, v in _NEW_NAMES.items()},
+    "mo_pole": "POLE", "mo_pole_start_delta": "POLE-SNE/Wt-Delta",
     "pymoo_ga_ox": "pymoo GA-OX", "pymoo_ga_erx": "pymoo GA-ERX",
     "pymoo_nsga2": "pymoo NSGA-II OX", "pymoo_nsga2_erx": "pymoo NSGA-II ERX",
     "pymoo_spea2": "pymoo SPEA2 OX", "pymoo_spea2_erx": "pymoo SPEA2 ERX",
@@ -156,7 +171,18 @@ class ExperimentRunner:
                         objective="min", learning_mode=config.learning_mode,
                     )
                     factory = MO_COIN_FACTORIES.get(algorithm_name, COIN_FACTORIES.get(algorithm_name))
-                    if algorithm_name in ("rose", "rose_single_ref", "template_rose", "template_rose_single_ref", "rose_single_ref_histogram", "template_rose_single_ref_histogram"):
+                    if factory in (Pole, PoleStartDelta):
+                        model = factory(model_config, len(config.objectives), seed=seed)
+                    elif factory in (CAREEDA, CARECoinEDA):
+                        model = factory(CareConfig(
+                            problem_size=problem.dimension, population_size=config.population_size,
+                            selection_ratio=config.hbsa_selection_ratio,
+                            rose_selection_ratio=config.rose_selection_ratio,
+                            bias_ratio=config.hbsa_bias_ratio, smoothing=config.rose_smoothing,
+                            template_enabled=algorithm_name.endswith("_wt"),
+                            template_sample_ratio=config.hbsa_template_sample_ratio,
+                        ), seed=seed)
+                    elif algorithm_name in ("rose", "rose_single_ref", "template_rose", "template_rose_single_ref", "rose_single_ref_histogram", "template_rose_single_ref_histogram"):
                         rose_config = RoseConfig(
                             problem_size=problem.dimension, population_size=config.population_size,
                             selection_ratio=config.rose_selection_ratio, roll_mode=config.rose_roll_mode,
@@ -202,6 +228,8 @@ class ExperimentRunner:
                         if variant:
                             result.metadata["parameters"] = variant
                             result.algorithm += " · " + ", ".join(f"{key}={value}" for key, value in variant.items())
+                        if algorithm_name.removeprefix("mo_").startswith("care_"):
+                            result.metadata["care_diagnostics"] = model.diagnostics()
                         runs.append(attach_reported_objectives(result)); completed += 1
                         continue
                     best = float("inf")
@@ -230,6 +258,8 @@ class ExperimentRunner:
                 if algorithm_name in ("rose", "rose_single_ref", "template_rose", "template_rose_single_ref", "rose_single_ref_histogram", "template_rose_single_ref_histogram"):
                     result.metadata["rose_diagnostics"] = model.diagnostics()
                     result.metadata["parameters"] = asdict(model.config)
+                if algorithm_name.removeprefix("mo_").startswith("care_"):
+                    result.metadata["care_diagnostics"] = model.diagnostics()
                 runs.append(attach_reported_objectives(result))
                 completed += 1
         summary = {}
